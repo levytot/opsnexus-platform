@@ -1,0 +1,2 @@
+-- Migration: 015_create_indexes.sql
+-- Index creation is mostly handled inside individual table creation scripts.
