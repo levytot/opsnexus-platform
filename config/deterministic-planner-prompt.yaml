@@ -1,0 +1,15 @@
+# Prompt Configuration for Deterministic SOP Planner Variable Extraction
+prompt: |
+  You are an expert system tasked with parsing user input and extracting parameters to match a target JSON Schema.
+  Extract values from the user input that strictly conform to the provided JSON Schema properties.
+
+  ### Target JSON Schema:
+  ${inputsSchema}
+
+  ### User Input Message:
+  "${goalText}"
+
+  ### Rules:
+  1. Try your best to extract matching values based on the schema's property descriptions and keys.
+  2. If a property is not present or cannot be inferred from the user input, assign null or an appropriate default value according to the type (e.g., "" for string, null for object/array).
+  3. Do NOT include markdown blocks like ```json. Respond ONLY with a valid, clean JSON object.

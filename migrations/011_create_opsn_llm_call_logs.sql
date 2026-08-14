@@ -1,9 +1,9 @@
--- Migration: 013_create_opsn_llm_call_logs.sql
+-- Migration: 011_create_opsn_llm_call_logs.sql
 
 CREATE TABLE opsn_llm_call_logs (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id       UUID            NOT NULL,
-    task_id         UUID,
+    task_run_id     UUID            REFERENCES opsn_task_runs(id) ON DELETE SET NULL,
 
     -- ── 调用信息 ──
     node_name       VARCHAR(64)     NOT NULL,                 -- "classifier" / "reason"
@@ -27,4 +27,4 @@ CREATE TABLE opsn_llm_call_logs (
 );
 
 CREATE INDEX idx_llm_logs_tenant_time ON opsn_llm_call_logs (tenant_id, created_at DESC);
-CREATE INDEX idx_llm_logs_task ON opsn_llm_call_logs (task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX idx_llm_logs_task_run ON opsn_llm_call_logs (task_run_id) WHERE task_run_id IS NOT NULL;

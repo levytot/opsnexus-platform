@@ -5,12 +5,14 @@ import { logger } from './infra/logger/pino.logger';
 import { errorHandler } from './api/middleware/error-handler.middleware';
 
 import { taskRoutes } from './api/routes/task.routes';
+import { taskRunRoutes } from './api/routes/task_run.routes';
 import { sseRoutes } from './api/sse/session.sse';
 import { mcpSystemRoutes } from './api/routes/mcp-systems.routes';
 import { approvalRoutes } from './api/routes/approval.routes';
 import { sopRoutes } from './api/routes/sop.routes';
 import { tenantRoutes } from './api/routes/tenant.routes';
-import { agentProfileRoutes } from './api/routes/agent-profile.routes';
+import { agentRoutes } from './api/routes/agent.routes';
+import { chatRoutes } from './api/routes/chat.routes';
 import { taskEventRoutes } from './api/routes/task_event.routes';
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -36,13 +38,15 @@ export async function buildApp(): Promise<FastifyInstance> {
   // API Routes
   app.register(async (api) => {
     await app.register(taskRoutes, { prefix: '/tasks' });
+    await app.register(taskRunRoutes, { prefix: '/task-runs' });
     await app.register(taskEventRoutes, { prefix: '/tasks' });
     await app.register(sseRoutes, { prefix: '/session' });
     await app.register(mcpSystemRoutes, { prefix: '/mcp-systems' });
     await app.register(approvalRoutes, { prefix: '/approvals' });
     await app.register(sopRoutes, { prefix: '/sops' });
     await app.register(tenantRoutes, { prefix: '/tenants' });
-    await app.register(agentProfileRoutes, { prefix: '/agent-profiles' });
+    await app.register(agentRoutes, { prefix: '/agents' });
+    await app.register(chatRoutes, { prefix: '/chats' });
   }, { prefix: '/api/v1' });
 
   return app;

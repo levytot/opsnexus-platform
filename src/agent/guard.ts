@@ -25,6 +25,10 @@ export class GuardEngine {
     params: Record<string, unknown>,
     overrides?: { forceApproval?: boolean }
   ): 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' {
+    if (!system || !action || typeof system !== 'string' || typeof action !== 'string') {
+      return 'LOW';
+    }
+
     if (overrides?.forceApproval) {
       logger.info({ system, action }, 'Guard override: forceApproval is true');
       return 'HIGH';

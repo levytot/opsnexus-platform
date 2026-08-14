@@ -114,6 +114,16 @@ export class McpToolRepository {
       values.push(updates.category);
     }
 
+    if (updates.inputSchema !== undefined) {
+      fields.push(`input_schema = $${idx++}`);
+      values.push(updates.inputSchema);
+    }
+    if (updates.outputSchema !== undefined) {
+      fields.push(`output_schema = $${idx++}`);
+      values.push(updates.outputSchema);
+    }
+
+
     if (fields.length === 0) {
       const res = await DatabasePool.query('SELECT * FROM opsn_mcp_tools WHERE id = $1', [id]);
       return res.rows[0] || null;

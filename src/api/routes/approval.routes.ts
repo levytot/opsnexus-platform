@@ -1,9 +1,9 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { ApprovalRepository } from '../../infra/db/repositories/approval.repository';
-import { TaskRepository } from '../../infra/db/repositories/task.repository';
+import { TaskRunRepository } from '../../infra/db/repositories/task_run.repository';
 import { DomainException, ErrorCode } from '../../core/exceptions/domain.exception';
 import { logger } from '../../infra/logger/pino.logger';
-import { getEngine } from '../../agent/graph';
+import { getTaskEngine } from '../../agent/task-graph';
 
 export async function approvalRoutes(fastify: FastifyInstance) {
   // GET /api/v1/approvals - Get all approvals (pending, approved, rejected)
@@ -34,24 +34,24 @@ export async function approvalRoutes(fastify: FastifyInstance) {
       return { message: 'Approval already processed', approvalId, status: approval.status };
     }
 
-    const taskId = approval.task_id;
-    const task = await TaskRepository.findById(taskId, tenantId);
+    const taskId = approval.taskId || approval.task_id; // in approvals this points to task_run_id actually (or task_id renamed in DB)
+    // To prevent any name confusion: in migrations/029 task_id in approvals RENAME to task_run_id. Let's make sure we query task_run.
+    const taskRunId = approval.taskId || approval.task_run_id || approval.task_id;
+    const taskRun = await TaskRunRepository.findById(taskRunId, tenantId);
     
-    if (!task) {
-      throw new DomainException(ErrorCode.RESOURCE_NOT_FOUND, `Associated Task ${taskId} not found`);
+    if (!taskRun) {
+      throw new DomainException(ErrorCode.RESOURCE_NOT_FOUND, `Associated Task Run ${taskRunId} not found`);
     }
 
     // 2. Update the Approval record
-    await ApprovalRepository.updateStatus(approvalId, approved ? 'approved' : 'rejected', 'system_user', reason);
+    await ApprovalRepository.updateStatus(approvalId, approved ? 'approved' : 'rejected', '', reason);
 
     // 3. Check for remaining pending approvals for this specific task
-    const pendingCount = await ApprovalRepository.countPendingByTaskId(taskId);
+    const pendingCount = await ApprovalRepository.countPendingByTaskId(taskRunId);
 
-    const graph = getEngine();
-    // In a multi-turn conversation, the thread_id might be the sessionId if we're doing conversational memory.
-    // However, currently task.session_id is not available on opsn_approvals directly.
-    // Let's get it from the task object we just loaded.
-    const threadId = task.sessionId || taskId;
+    const graph = getTaskEngine();
+    // In a multi-turn conversation, the thread_id is the taskRunId to maintain execution state.
+    const threadId = taskRunId;
     const config = { configurable: { thread_id: threadId } };
 
     // 4. Handle Decision Logic
@@ -59,58 +59,80 @@ export async function approvalRoutes(fastify: FastifyInstance) {
       // If ANY action is rejected, the whole task fails immediately.
       // We mark any remaining pending approvals for this task as rejected as well.
       if (pendingCount > 0) {
-        await ApprovalRepository.rejectPendingByTaskId(taskId, 'Auto-rejected due to sibling action rejection');
+        await ApprovalRepository.rejectPendingByTaskId(taskRunId, 'Auto-rejected due to sibling action rejection');
       }
       
-      await TaskRepository.update(taskId, {
-        requiresApproval: false,
-        status: 'FAILED',
-        result: { error: 'Action rejected by human', rejectedTool: approval.trigger_tool, reason },
+      const { TaskEventRepository } = require('../../infra/db/repositories/task_event.repository');
+      // Use 'hitl_resolved' or 'failed' to comply with database check constraint:
+      // check constraint only permits defined event_types. 'hitl_resolved' matches approval resolution.
+      await TaskEventRepository.create(tenantId, taskRunId, 'hitl_resolved', {
+        approvalId,
+        approved: false,
+        triggerNode: approval.trigger_node,
+        triggerTool: approval.trigger_tool,
+        reason
+      }, 'system');
+
+      await TaskRunRepository.update(taskRunId, tenantId, {
+        status: 'failed',
+        finalOutput: JSON.stringify({ error: 'Action rejected by human', rejectedTool: approval.trigger_tool, reason }),
         completedAt: new Date()
       });
       
-      logger.info({ taskId, approvalId }, 'Task failed due to action rejection');
-      return { message: 'Action rejected, task failed', taskId, approvalId };
+      // Update Agent Graph state to reflect the rejection to keep it in sync and clean for subsequent turns/logs
+      const triggerNode = approval.trigger_node || "executor";
+      try {
+        await graph.updateState(config, {
+          requiresApproval: false,
+          pendingApproval: false,
+          errors: [...(taskRun.contextSnapshot?.errors || []), `Action tool rejection: ${reason || 'Rejected by Human'}`]
+        }, triggerNode as any);
+      } catch (graphErr) {
+        logger.error({ graphErr, taskRunId }, 'Failed to update agent graph state on rejection');
+      }
+
+      logger.info({ taskRunId, approvalId }, 'Task Run failed due to action rejection');
+      return { message: 'Action rejected, task run failed', taskRunId, approvalId };
     }
     
     if (approved && pendingCount === 0) {
       // All actions approved! Resume the agent.
-      // IMPORTANT: Only resume if the task is currently suspended. It might have failed from another process.
-      if (task.status === 'suspended' || task.status === 'SUSPENDED') {
-        logger.info({ taskId }, 'All pending approvals cleared, resuming agent task');
+      if (taskRun.status === 'suspended') {
+        logger.info({ taskRunId }, 'All pending approvals cleared, resuming agent task run');
         
         const { TaskEventRepository } = require('../../infra/db/repositories/task_event.repository');
-        await TaskEventRepository.create(tenantId, taskId, 'resumed', { approvalId }, 'system');
+        await TaskEventRepository.create(tenantId, taskRunId, 'resumed', { approvalId }, 'system');
         
         // Dynamically figure out which node triggered the approval so we update state from the correct node
-        const triggerNode = approval.trigger_node || "reactGuard";
-        await graph.updateState(config, { requiresApproval: false }, triggerNode as any);
+        const triggerNode = approval.trigger_node || "executor";
+        await graph.updateState(config, { requiresApproval: false, pendingApproval: false }, triggerNode as any);
         
         setImmediate(() => {
           graph.invoke(null, config)
             .then(async (finalState: any) => {
-               logger.info({ taskId }, 'Agent workflow resumed and completed successfully');
-               await TaskRepository.update(taskId, {
-                 status: 'COMPLETED',
-                 result: finalState.messages,
+               logger.info({ taskRunId }, 'Agent workflow resumed and completed successfully');
+               await TaskRunRepository.update(taskRunId, tenantId, {
+                 status: 'completed',
+                 finalOutput: JSON.stringify(finalState.messages),
                  completedAt: new Date(),
-                 contextSnapshot: {
-                   ...finalState.contextMap,
-                   executionTrace: finalState.executionTrace
-                 },
+                 contextSnapshot: finalState.context,
                  iterationCount: finalState.iteration,
                  errorCount: finalState.globalErrorCount
                });
             })
             .catch(async (err: any) => {
-               logger.error({ err, taskId }, 'Agent workflow failed after resume');
-               await TaskRepository.update(taskId, { status: 'FAILED', result: { error: err.message }, completedAt: new Date() });
+               logger.error({ err, taskRunId }, 'Resumed agent workflow failed');
+               await TaskRunRepository.update(taskRunId, tenantId, {
+                 status: 'failed',
+                 finalOutput: JSON.stringify({ error: err.message }),
+                 completedAt: new Date()
+               });
             });
         });
         
-        await TaskRepository.update(taskId, { requiresApproval: false, status: 'RUNNING' });
+        await TaskRunRepository.update(taskRunId, tenantId, { status: 'running' });
       }
-      return { message: 'Approval registered, task resumed', taskId, approvalId };
+      return { message: 'Approval registered, task run resumed', taskRunId, approvalId };
     }
 
     // Approved, but there are still other pending approvals for this task.

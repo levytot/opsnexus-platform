@@ -21,7 +21,13 @@ export class DynamicVariableResolver {
     return tokens.map(token => {
       if (token.type === 'variable') {
         const val = this.getValueFromPath(contextMap, token.value);
-        return val !== undefined ? String(val) : `{{${token.value}}}`;
+        if (val === undefined) {
+          return `{{${token.value}}}`;
+        }
+        if (typeof val === 'object' && val !== null) {
+          return JSON.stringify(val);
+        }
+        return String(val);
       }
       return token.value;
     }).join('');

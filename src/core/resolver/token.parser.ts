@@ -10,7 +10,8 @@ export class TokenParser {
    */
   public parse(input: string): Token[] {
     const tokens: Token[] = [];
-    const regex = /\{\{([\w.]+)\}\}/g;
+    // Matches both {{variable}} and ${variable} styles (including dashes like step-12345)
+    const regex = /(?:\{\{([\w.-]+)\}\})|(?:\$\{([\w.-]+)\})/g;
     let lastIndex = 0;
     let match: RegExpExecArray | null;
 
@@ -21,9 +22,11 @@ export class TokenParser {
           value: input.substring(lastIndex, match.index)
         });
       }
+      // If it matched {{variable}}, match[1] has value. If ${variable}, match[2] has value.
+      const varVal = match[1] || match[2];
       tokens.push({
         type: 'variable',
-        value: match[1]
+        value: varVal
       });
       lastIndex = regex.lastIndex;
     }

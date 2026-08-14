@@ -4,6 +4,9 @@ import { Annotation } from '@langchain/langgraph';
 // Interface definitions based on the design doc
 export interface ISopStep {
   id: string;
+  type?: string;
+  prompt?: string;
+  output_schema?: Record<string, unknown>;
   system: string;
   action: string;
   params: Record<string, unknown>;
@@ -29,59 +32,46 @@ export interface ToolDescriptor {
   category?: string;
 }
 
-export interface TraceEntry {
-  iteration: number;
-  mode: "deterministic" | "autonomous";
-  thought?: string;
-  toolCalled?: string;
-  toolArgs?: Record<string, unknown>;
-  toolResult?: string;
-  timestamp: number;
-}
-
-// Define the LangGraph State Annotation
-export const PlatformStateAnnotation = Annotation.Root({
-  // ── 通用 ──
-  messages: Annotation<BaseMessage[]>({
-    reducer: (curr, update) => curr.concat(update),
-    default: () => [],
+// ── Chat Engine State Class ──
+export const ChatStateAnnotation = Annotation.Root({
+  chatId: Annotation<string>({
+    reducer: (curr, update) => update,
+    default: () => "",
   }),
   tenantId: Annotation<string>({
     reducer: (curr, update) => update,
     default: () => "default",
   }),
-  taskId: Annotation<string>({
+  userId: Annotation<string>({
     reducer: (curr, update) => update,
     default: () => "",
   }),
-  executionMode: Annotation<"deterministic" | "autonomous" | "clarify" | "unclassified">({
-    reducer: (curr, update) => update,
-    default: () => "unclassified",
+  // Short-term chat history window/messages
+  messages: Annotation<BaseMessage[]>({
+    reducer: (curr, update) => curr.concat(update),
+    default: () => [],
   }),
-  classifierConfidence: Annotation<number>({
-    reducer: (curr, update) => update,
-    default: () => 0,
-  }),
-  matchedSopId: Annotation<string | null>({
+  // E.g., 'SOP_TRIGGERED', 'INFORMATIONAL_QUESTION'
+  intentDetected: Annotation<string | null>({
     reducer: (curr, update) => update,
     default: () => null,
   }),
-
-  // ── 确定性流水线专用 ──
-  steps: Annotation<ISopStep[]>({
-    reducer: (curr, update) => update, // Fully replace steps list or implement complex reducer if needed
-    default: () => [],
-  }),
-  currentStepIndex: Annotation<number>({
+  // Associated opsn_task_definitions.id if match
+  matchedDefinitionId: Annotation<string | null>({
     reducer: (curr, update) => update,
-    default: () => 0,
+    default: () => null,
   }),
-  contextMap: Annotation<IRuntimeContext>({
-    reducer: (curr, update) => ({ ...curr, ...update }),
-    default: () => ({ inputs: {}, steps: {} }),
+  // Instantiated opsn_tasks.id if triggered
+  taskIdTriggered: Annotation<string | null>({
+    reducer: (curr, update) => update,
+    default: () => null,
   }),
-
-  // ── ReAct Agent 专用 ──
+  // Directly returned message content
+  responseContent: Annotation<string | null>({
+    reducer: (curr, update) => update,
+    default: () => null,
+  }),
+  // ReAct Agent Specific within Chat
   availableTools: Annotation<ToolDescriptor[]>({
     reducer: (curr, update) => update,
     default: () => [],
@@ -90,13 +80,76 @@ export const PlatformStateAnnotation = Annotation.Root({
     reducer: (curr, update) => update,
     default: () => 0,
   }),
+  // Track sequence for trace logging within the request
+  traceSeq: Annotation<number>({
+    reducer: (curr, update) => update,
+    default: () => 1,
+  })
+});
 
-  // ── 共享 ──
+export type ChatState = typeof ChatStateAnnotation.State;
+
+
+// ── Task Engine State Class ──
+export const TaskStateAnnotation = Annotation.Root({
+  taskId: Annotation<string>({
+    reducer: (curr, update) => update,
+    default: () => "",
+  }),
+  tenantId: Annotation<string>({
+    reducer: (curr, update) => update,
+    default: () => "default",
+  }),
+  definitionId: Annotation<string | null>({
+    reducer: (curr, update) => update,
+    default: () => null,
+  }),
+  // 'chat', 'manual', 'schedule', 'api'
+  origin: Annotation<string>({
+    reducer: (curr, update) => update,
+    default: () => "manual",
+  }),
+  // 'deterministic' or 'autonomous'
+  planType: Annotation<string>({
+    reducer: (curr, update) => update,
+    default: () => "autonomous",
+  }),
+  // Steps loaded from SOP template
+  steps: Annotation<ISopStep[]>({
+    reducer: (curr, update) => update,
+    default: () => [],
+  }),
+  currentStepIndex: Annotation<number>({
+    reducer: (curr, update) => update,
+    default: () => 0,
+  }),
+  // Safe runtime execution state
+  context: Annotation<Record<string, any>>({
+    reducer: (curr, update) => ({ ...curr, ...update }),
+    default: () => ({}),
+  }),
+  // ReAct Agent messages/history during autonomous mode of the Task
+  messages: Annotation<BaseMessage[]>({
+    reducer: (curr, update) => curr.concat(update),
+    default: () => [],
+  }),
+  availableTools: Annotation<ToolDescriptor[]>({
+    reducer: (curr, update) => update,
+    default: () => [],
+  }),
+  iteration: Annotation<number>({
+    reducer: (curr, update) => update,
+    default: () => 0,
+  }),
+  pendingApproval: Annotation<boolean>({
+    reducer: (curr, update) => update,
+    default: () => false,
+  }),
   requiresApproval: Annotation<boolean>({
     reducer: (curr, update) => update,
     default: () => false,
   }),
-  executionTrace: Annotation<TraceEntry[]>({
+  errors: Annotation<string[]>({
     reducer: (curr, update) => curr.concat(update),
     default: () => [],
   }),
@@ -104,6 +157,10 @@ export const PlatformStateAnnotation = Annotation.Root({
     reducer: (curr, update) => update,
     default: () => 0,
   }),
+  traceSeq: Annotation<number>({
+    reducer: (curr, update) => update,
+    default: () => 1,
+  })
 });
 
-export type PlatformState = typeof PlatformStateAnnotation.State;
+export type TaskState = typeof TaskStateAnnotation.State;

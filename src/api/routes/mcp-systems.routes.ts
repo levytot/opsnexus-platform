@@ -100,15 +100,17 @@ export async function mcpSystemRoutes(fastify: FastifyInstance) {
   });
 
   // 5. Update an existing MCP tool
-  fastify.put('/tools/:toolId', async (req: FastifyRequest<{ Params: { toolId: string }, Body: { description?: string, is_destructive?: boolean, requires_approval?: boolean, category?: string } }>, reply: FastifyReply) => {
+  fastify.put('/tools/:toolId', async (req: FastifyRequest<{ Params: { toolId: string }, Body: { description?: string, isDestructive?: boolean, requiresApproval?: boolean, category?: string, input_schema?: any, output_schema?: any } }>, reply: FastifyReply) => {
     const { toolId } = req.params;
-    const { description, is_destructive, requires_approval, category } = req.body;
+    const { description, isDestructive, requiresApproval, category, input_schema, output_schema } = req.body;
     
     const updates: any = {};
     if (description !== undefined) updates.description = description;
-    if (is_destructive !== undefined) updates.isDestructive = is_destructive;
-    if (requires_approval !== undefined) updates.requiresApproval = requires_approval;
+    if (isDestructive !== undefined) updates.isDestructive = isDestructive;
+    if (requiresApproval !== undefined) updates.requiresApproval = requiresApproval;
     if (category !== undefined) updates.category = category;
+    if (input_schema !== undefined) updates.inputSchema = input_schema;
+    if (output_schema !== undefined) updates.outputSchema = output_schema;
 
     if (Object.keys(updates).length === 0) {
       return reply.code(400).send({ error: 'No fields to update' });

@@ -1,0 +1,2 @@
+-- Migration: 021_seed_global_data.sql
+-- Add global MCP systems or default SOPs here

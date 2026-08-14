@@ -1,4 +1,4 @@
--- Migration: 008_create_opsn_mcp_systems.sql
+-- Migration: 015_create_opsn_mcp_systems.sql
 
 CREATE TABLE opsn_mcp_systems (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

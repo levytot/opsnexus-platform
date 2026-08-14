@@ -1,4 +1,4 @@
--- Migration: 012_create_opsn_tenant_configs.sql
+-- Migration: 018_create_opsn_tenant_configs.sql
 
 CREATE TABLE opsn_tenant_configs (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

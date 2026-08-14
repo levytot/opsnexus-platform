@@ -3,211 +3,143 @@ import { DatabasePool } from '../pg-pool';
 export interface ITaskRecord {
   id: string;
   tenantId: string;
-  sessionId?: string;
-  parentTaskId?: string;
-  agentProfileId?: string;
-  goal: string;
-  status: string;
-  taskType?: string;
-  executionMode?: string;
-  intentSummary?: string;
-  classifierConfidence?: number;
-  matchedSopId?: string;
-  totalSteps: number;
-  completedSteps: number;
-  failedSteps: number;
-  iterationCount: number;
-  errorCount: number;
-  contextSnapshot?: any;
-  startedAt?: Date;
-  completedAt?: Date;
-  requiresApproval: boolean;
-  result?: any;
+  createdBy?: string;
+  name: string;
+  description?: string;
+  objective: string;
+  executionMode: 'pending' | 'deterministic' | 'autonomous';
+  sopTemplateId?: string;
+  agentId?: string;
+  defaultInputs: any;
+  timeoutSeconds: number;
+  maxRetries: number;
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  status: 'active' | 'disabled' | 'archived';
+  runCount: number;
+  lastRunAt?: Date;
+  lastRunId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export class TaskRepository {
-  public static async create(tenantId: string, goal: string, sessionId?: string, parentTaskId?: string, agentProfileId?: string, taskType: string = 'BACKGROUND'): Promise<ITaskRecord> {
+  public static async create(data: Partial<ITaskRecord> & { tenantId: string; name: string; objective: string }): Promise<ITaskRecord> {
     const query = `
-      INSERT INTO opsn_tasks (tenant_id, user_input, status, execution_mode, session_id, parent_task_id, agent_profile_id, task_type)
-      VALUES ($1, $2, 'pending', 'pending', $3, $4, $5, $6)
-      RETURNING
-        id, tenant_id AS "tenantId", session_id AS "sessionId", parent_task_id AS "parentTaskId", agent_profile_id AS "agentProfileId", user_input AS "goal", status, task_type AS "taskType",
-        execution_mode AS "executionMode",
-        intent_summary AS "intentSummary", classifier_confidence AS "classifierConfidence", matched_sop_id AS "matchedSopId",
-        total_steps AS "totalSteps", completed_steps AS "completedSteps", failed_steps AS "failedSteps",
-        iteration_count AS "iterationCount", error_count AS "errorCount",
-        context_snapshot AS "contextSnapshot", started_at AS "startedAt", completed_at AS "completedAt",
-        final_output AS "result", created_at AS "createdAt", updated_at AS "updatedAt"
+      INSERT INTO opsn_tasks (
+        tenant_id, created_by, name, description, objective,
+        execution_mode, sop_template_id, agent_id,
+        default_inputs, timeout_seconds, max_retries, risk_level, status
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      RETURNING 
+        id, tenant_id AS "tenantId", created_by AS "createdBy", name, description, objective,
+        execution_mode AS "executionMode", sop_template_id AS "sopTemplateId", agent_id AS "agentId",
+        default_inputs AS "defaultInputs", timeout_seconds AS "timeoutSeconds", max_retries AS "maxRetries",
+        risk_level AS "riskLevel", status, run_count AS "runCount", last_run_at AS "lastRunAt", last_run_id AS "lastRunId",
+        created_at AS "createdAt", updated_at AS "updatedAt"
     `;
-    const res = await DatabasePool.query(query, [tenantId, goal, sessionId || null, parentTaskId || null, agentProfileId || null, taskType]);
-    const row = res.rows[0];
-    return { ...row, requiresApproval: false };
+    const values = [
+      data.tenantId,
+      data.createdBy || null,
+      data.name,
+      data.description || null,
+      data.objective,
+      data.executionMode || 'pending',
+      data.sopTemplateId || null,
+      data.agentId || null,
+      data.defaultInputs ? JSON.stringify(data.defaultInputs) : '{}',
+      data.timeoutSeconds || 300,
+      data.maxRetries || 0,
+      data.riskLevel || 'LOW',
+      data.status || 'active'
+    ];
+
+    const res = await DatabasePool.query(query, values);
+    return res.rows[0];
   }
 
-  public static async findBySessionId(sessionId: string): Promise<ITaskRecord[]> {
-    const query = `
-      SELECT
-        id, tenant_id AS "tenantId", session_id AS "sessionId", parent_task_id AS "parentTaskId", agent_profile_id AS "agentProfileId", user_input AS "goal", status, task_type AS "taskType",
-        execution_mode AS "executionMode",
-        intent_summary AS "intentSummary", classifier_confidence AS "classifierConfidence", matched_sop_id AS "matchedSopId",
-        total_steps AS "totalSteps", completed_steps AS "completedSteps", failed_steps AS "failedSteps",
-        iteration_count AS "iterationCount", error_count AS "errorCount",
-        context_snapshot AS "contextSnapshot", started_at AS "startedAt", completed_at AS "completedAt",
-        final_output AS "result", created_at AS "createdAt", updated_at AS "updatedAt"
-      FROM opsn_tasks
-      WHERE session_id = $1
-      ORDER BY created_at ASC
-    `;
-    const res = await DatabasePool.query(query, [sessionId]);
-    return res.rows.map(row => ({ ...row, requiresApproval: false }));
-  }
+  public static async update(id: string, tenantId: string, data: Partial<ITaskRecord>): Promise<ITaskRecord | null> {
+    const updates: string[] = [];
+    const values: any[] = [id, tenantId];
+    let paramIndex = 3;
 
-  public static async findAll(taskType?: string): Promise<ITaskRecord[]> {
-    let query = `
-      SELECT
-        id, tenant_id AS "tenantId", session_id AS "sessionId", parent_task_id AS "parentTaskId", agent_profile_id AS "agentProfileId", user_input AS "goal", status, task_type AS "taskType",
-        execution_mode AS "executionMode",
-        intent_summary AS "intentSummary", classifier_confidence AS "classifierConfidence", matched_sop_id AS "matchedSopId",
-        total_steps AS "totalSteps", completed_steps AS "completedSteps", failed_steps AS "failedSteps",
-        iteration_count AS "iterationCount", error_count AS "errorCount",
-        context_snapshot AS "contextSnapshot", started_at AS "startedAt", completed_at AS "completedAt",
-        final_output AS "result", created_at AS "createdAt", updated_at AS "updatedAt"
-      FROM opsn_tasks
-    `;
-    const params: any[] = [];
-    
-    if (taskType) {
-      query += ` WHERE task_type = $1`;
-      params.push(taskType);
+    const fields: Record<string, string> = {
+      name: 'name',
+      description: 'description',
+      objective: 'objective',
+      executionMode: 'execution_mode',
+      sopTemplateId: 'sop_template_id',
+      agentId: 'agent_id',
+      defaultInputs: 'default_inputs',
+      timeoutSeconds: 'timeout_seconds',
+      maxRetries: 'max_retries',
+      riskLevel: 'risk_level',
+      status: 'status',
+      runCount: 'run_count',
+      lastRunAt: 'last_run_at',
+      lastRunId: 'last_run_id'
+    };
+
+    for (const [key, columnName] of Object.entries(fields)) {
+      if (data[key as keyof ITaskRecord] !== undefined) {
+        updates.push(`${columnName} = $${paramIndex++}`);
+        const val = data[key as keyof ITaskRecord];
+        if (key === 'defaultInputs') {
+          values.push(JSON.stringify(val));
+        } else if (key === 'lastRunAt') {
+          values.push(val ? new Date(val as Date).toISOString() : null);
+        } else {
+          values.push(val);
+        }
+      }
     }
-    
-    query += ` ORDER BY created_at DESC`;
-    
-    const res = await DatabasePool.query(query, params);
-    return res.rows.map(row => ({ ...row, requiresApproval: false }));
+
+    if (updates.length === 0) return null;
+
+    const query = `
+      UPDATE opsn_tasks
+      SET ${updates.join(', ')}, updated_at = NOW()
+      WHERE id = $1 AND tenant_id = $2
+      RETURNING 
+        id, tenant_id AS "tenantId", created_by AS "createdBy", name, description, objective,
+        execution_mode AS "executionMode", sop_template_id AS "sopTemplateId", agent_id AS "agentId",
+        default_inputs AS "defaultInputs", timeout_seconds AS "timeoutSeconds", max_retries AS "maxRetries",
+        risk_level AS "riskLevel", status, run_count AS "runCount", last_run_at AS "lastRunAt", last_run_id AS "lastRunId",
+        created_at AS "createdAt", updated_at AS "updatedAt"
+    `;
+
+    const res = await DatabasePool.query(query, values);
+    return res.rows[0] || null;
   }
 
   public static async findById(id: string, tenantId: string): Promise<ITaskRecord | null> {
     const query = `
-      SELECT
-        id, tenant_id AS "tenantId", session_id AS "sessionId", parent_task_id AS "parentTaskId", agent_profile_id AS "agentProfileId", user_input AS "goal", status, task_type AS "taskType",
-        execution_mode AS "executionMode",
-        intent_summary AS "intentSummary", classifier_confidence AS "classifierConfidence", matched_sop_id AS "matchedSopId",
-        total_steps AS "totalSteps", completed_steps AS "completedSteps", failed_steps AS "failedSteps",
-        iteration_count AS "iterationCount", error_count AS "errorCount",
-        context_snapshot AS "contextSnapshot", started_at AS "startedAt", completed_at AS "completedAt",
-        final_output AS "result", created_at AS "createdAt", updated_at AS "updatedAt"
+      SELECT 
+        id, tenant_id AS "tenantId", created_by AS "createdBy", name, description, objective,
+        execution_mode AS "executionMode", sop_template_id AS "sopTemplateId", agent_id AS "agentId",
+        default_inputs AS "defaultInputs", timeout_seconds AS "timeoutSeconds", max_retries AS "maxRetries",
+        risk_level AS "riskLevel", status, run_count AS "runCount", last_run_at AS "lastRunAt", last_run_id AS "lastRunId",
+        created_at AS "createdAt", updated_at AS "updatedAt"
       FROM opsn_tasks
       WHERE id = $1 AND tenant_id = $2
     `;
     const res = await DatabasePool.query(query, [id, tenantId]);
-    if (!res.rows[0]) return null;
-    return { ...res.rows[0], requiresApproval: false };
+    return res.rows[0] || null;
   }
 
-  public static async update(
-    id: string,
-    updates: {
-      status?: string;
-      executionMode?: string;
-      intentSummary?: string;
-      classifierConfidence?: number;
-      matchedSopId?: string;
-      totalSteps?: number;
-      completedSteps?: number;
-      failedSteps?: number;
-      iterationCount?: number;
-      errorCount?: number;
-      contextSnapshot?: any;
-      startedAt?: Date;
-      completedAt?: Date;
-      requiresApproval?: boolean;
-      result?: any;
-    }
-  ): Promise<ITaskRecord | null> {
-    const fields: string[] = [];
-    const values: any[] = [id];
-    let counter = 2;
-
-    if (updates.status !== undefined) {
-      fields.push(`status = $${counter++}`);
-      values.push(updates.status.toLowerCase());
-    }
-    if (updates.executionMode !== undefined) {
-      fields.push(`execution_mode = $${counter++}`);
-      values.push(updates.executionMode);
-    }
-    if (updates.intentSummary !== undefined) {
-      fields.push(`intent_summary = $${counter++}`);
-      values.push(updates.intentSummary);
-    }
-    if (updates.classifierConfidence !== undefined) {
-      fields.push(`classifier_confidence = $${counter++}`);
-      values.push(updates.classifierConfidence);
-    }
-    if (updates.matchedSopId !== undefined) {
-      fields.push(`matched_sop_id = $${counter++}`);
-      values.push(updates.matchedSopId);
-    }
-    if (updates.totalSteps !== undefined) {
-      fields.push(`total_steps = $${counter++}`);
-      values.push(updates.totalSteps);
-    }
-    if (updates.completedSteps !== undefined) {
-      fields.push(`completed_steps = $${counter++}`);
-      values.push(updates.completedSteps);
-    }
-    if (updates.failedSteps !== undefined) {
-      fields.push(`failed_steps = $${counter++}`);
-      values.push(updates.failedSteps);
-    }
-    if (updates.iterationCount !== undefined) {
-      fields.push(`iteration_count = $${counter++}`);
-      values.push(updates.iterationCount);
-    }
-    if (updates.errorCount !== undefined) {
-      fields.push(`error_count = $${counter++}`);
-      values.push(updates.errorCount);
-    }
-    if (updates.contextSnapshot !== undefined) {
-      fields.push(`context_snapshot = $${counter++}`);
-      values.push(typeof updates.contextSnapshot === 'string' ? updates.contextSnapshot : JSON.stringify(updates.contextSnapshot));
-    }
-    if (updates.startedAt !== undefined) {
-      fields.push(`started_at = $${counter++}`);
-      values.push(updates.startedAt);
-    }
-    if (updates.completedAt !== undefined) {
-      fields.push(`completed_at = $${counter++}`);
-      values.push(updates.completedAt);
-    }
-    if (updates.result !== undefined) {
-      fields.push(`final_output = $${counter++}`);
-      values.push(typeof updates.result === 'string' ? updates.result : JSON.stringify(updates.result));
-    }
-
-    if (fields.length === 0) return this.findById(id, '');
-
-    fields.push(`updated_at = CURRENT_TIMESTAMP`);
-
+  public static async list(tenantId: string): Promise<ITaskRecord[]> {
     const query = `
-      UPDATE opsn_tasks
-      SET ${fields.join(', ')}
-      WHERE id = $1
-      RETURNING
-        id, tenant_id AS "tenantId", session_id AS "sessionId", parent_task_id AS "parentTaskId", agent_profile_id AS "agentProfileId", user_input AS "goal", status, task_type AS "taskType",
-        execution_mode AS "executionMode",
-        intent_summary AS "intentSummary", classifier_confidence AS "classifierConfidence", matched_sop_id AS "matchedSopId",
-        total_steps AS "totalSteps", completed_steps AS "completedSteps", failed_steps AS "failedSteps",
-        iteration_count AS "iterationCount", error_count AS "errorCount",
-        context_snapshot AS "contextSnapshot", started_at AS "startedAt", completed_at AS "completedAt",
-        final_output AS "result", created_at AS "createdAt", updated_at AS "updatedAt"
+      SELECT 
+        id, tenant_id AS "tenantId", created_by AS "createdBy", name, description, objective,
+        execution_mode AS "executionMode", sop_template_id AS "sopTemplateId", agent_id AS "agentId",
+        default_inputs AS "defaultInputs", timeout_seconds AS "timeoutSeconds", max_retries AS "maxRetries",
+        risk_level AS "riskLevel", status, run_count AS "runCount", last_run_at AS "lastRunAt", last_run_id AS "lastRunId",
+        created_at AS "createdAt", updated_at AS "updatedAt"
+      FROM opsn_tasks
+      WHERE tenant_id = $1 AND status = 'active'
+      ORDER BY created_at DESC
     `;
-    
-    const res = await DatabasePool.query(query, values);
-    if (!res.rows[0]) return null;
-    return { ...res.rows[0], requiresApproval: updates.requiresApproval || false };
+    const res = await DatabasePool.query(query, [tenantId]);
+    return res.rows;
   }
 }

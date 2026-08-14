@@ -1,4 +1,4 @@
--- Migration: 011_create_opsn_audit_logs.sql
+-- Migration: 017_create_opsn_audit_logs.sql
 
 CREATE TABLE opsn_audit_logs (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -16,7 +16,7 @@ CREATE TABLE opsn_audit_logs (
     resource_id     UUID,
 
     -- ── 上下文 ──
-    task_id         UUID,
+    task_run_id     UUID,
     ip_address      INET,
     user_agent      VARCHAR(256),
     detail          JSONB           NOT NULL DEFAULT '{}',    -- 请求/响应摘要
@@ -32,8 +32,5 @@ CREATE TABLE opsn_audit_logs (
 
 -- 按时间范围查询（审计追溯）
 CREATE INDEX idx_audit_tenant_time ON opsn_audit_logs (tenant_id, created_at DESC);
-CREATE INDEX idx_audit_task        ON opsn_audit_logs (task_id) WHERE task_id IS NOT NULL;
-CREATE INDEX idx_audit_action      ON opsn_audit_logs (tenant_id, action, created_at DESC);
-
--- 可选：按月分区
--- CREATE TABLE opsn_audit_logs (...) PARTITION BY RANGE (created_at);
+CREATE INDEX idx_audit_task_run ON opsn_audit_logs (task_run_id) WHERE task_run_id IS NOT NULL;
+CREATE INDEX idx_audit_action ON opsn_audit_logs (tenant_id, action, created_at DESC);

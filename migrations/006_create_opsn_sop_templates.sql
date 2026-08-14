@@ -1,4 +1,4 @@
--- Migration: 010_create_opsn_sop_templates.sql
+-- Migration: 006_create_opsn_sop_templates.sql
 
 CREATE TABLE opsn_sop_templates (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

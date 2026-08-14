@@ -1,4 +1,4 @@
--- Migration: 014_create_triggers.sql
+-- Migration: 019_create_triggers.sql
 
 CREATE OR REPLACE FUNCTION fn_set_updated_at()
 RETURNS TRIGGER AS $$
@@ -8,7 +8,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- 对所有含 updated_at 的表应用
+-- Apply updated_at trigger to all relevant tables
 DO $$
 DECLARE t TEXT;
 BEGIN
@@ -16,9 +16,9 @@ BEGIN
         SELECT tablename FROM pg_tables
         WHERE schemaname = 'public'
           AND tablename IN (
-              'opsn_tenants','opsn_users','opsn_tasks','opsn_approvals',
-              'opsn_mcp_systems','opsn_mcp_tools','opsn_sop_templates',
-              'opsn_tenant_configs'
+              'opsn_tenants','opsn_users','opsn_tasks','opsn_task_runs',
+              'opsn_chats','opsn_agents','opsn_approvals','opsn_mcp_systems',
+              'opsn_mcp_tools','opsn_sop_templates','opsn_tenant_configs'
           )
     LOOP
         EXECUTE format(
@@ -34,7 +34,7 @@ CREATE OR REPLACE FUNCTION fn_task_status_event()
 RETURNS TRIGGER AS $$
 BEGIN
     IF OLD.status IS DISTINCT FROM NEW.status THEN
-        INSERT INTO opsn_task_events (tenant_id, task_id, event_type, payload, emitted_by)
+        INSERT INTO opsn_task_events (tenant_id, task_run_id, event_type, payload, emitted_by)
         VALUES (
             NEW.tenant_id,
             NEW.id,
@@ -56,5 +56,5 @@ END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER trg_opsn_tasks_status_event
-    AFTER UPDATE OF status ON opsn_tasks
+    AFTER UPDATE OF status ON opsn_task_runs
     FOR EACH ROW EXECUTE FUNCTION fn_task_status_event();

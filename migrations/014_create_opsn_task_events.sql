@@ -1,9 +1,9 @@
--- Migration: 007_create_opsn_task_events.sql
+-- Migration: 014_create_opsn_task_events.sql
 
 CREATE TABLE opsn_task_events (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id       UUID            NOT NULL REFERENCES opsn_tenants(id),
-    task_id         UUID            NOT NULL REFERENCES opsn_tasks(id) ON DELETE CASCADE,
+    task_run_id     UUID            NOT NULL REFERENCES opsn_task_runs(id) ON DELETE CASCADE,
 
     event_type      VARCHAR(32)     NOT NULL
                                     CHECK (event_type IN (
@@ -26,6 +26,5 @@ CREATE TABLE opsn_task_events (
     created_at      TIMESTAMPTZ     NOT NULL DEFAULT now()
 );
 
--- 追加写入，按时间分区（可选）
-CREATE INDEX idx_opsn_task_events_task ON opsn_task_events (task_id, created_at);
+CREATE INDEX idx_opsn_task_events_task_run ON opsn_task_events (task_run_id, created_at);
 CREATE INDEX idx_opsn_task_events_type ON opsn_task_events (tenant_id, event_type, created_at DESC);
